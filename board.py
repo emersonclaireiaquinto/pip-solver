@@ -31,8 +31,8 @@ class Direction(Enum):
 
 
 class PipHalf(Enum):
-    LEFT = "left"
-    RIGHT = "right"
+    A = "a"
+    B = "b"
 
 
 class Cell:
@@ -137,6 +137,30 @@ class Board:
             return self.grid[y][x]
         return None
 
+    def remove_cell(self, x: int, y: int):
+        cell = self.grid[y][x]
+        if cell is None:
+            return
+        cell.clear_pip()
+        if cell.overlay:
+            cell.overlay.cells.remove(cell)
+            cell.overlay = None
+        if cell.left:
+            cell.left.right = None
+        if cell.right:
+            cell.right.left = None
+        if cell.up:
+            cell.up.down = None
+        if cell.down:
+            cell.down.up = None
+        self.grid[y][x] = None
+
+    def cells(self) -> List[Cell]:
+        result = []
+        for row in self.grid:
+            result.extend(c for c in row if c is not None)
+        return result
+
     def assign_overlay(self, overlay: Overlay):
         for cell in overlay.cells:
             cell.set_overlay(overlay)
@@ -154,9 +178,9 @@ class Pip:
         return (self.left, self.right)
 
     def get_nums_by_half(self, half: PipHalf) -> int:
-        if half == PipHalf.LEFT:
+        if half == PipHalf.A:
             return self.left
-        elif half == PipHalf.RIGHT:
+        elif half == PipHalf.B:
             return self.right
         raise ValueError(f"Unknown PipHalf: {half}")
 
@@ -165,23 +189,23 @@ class Pip:
 
     def place_horizontally(self, pivot_cell: Cell, pivot_half: PipHalf):
         self.set_pip_on_cell(pivot_cell, pivot_half)
-        if pivot_half == PipHalf.LEFT:
+        if pivot_half == PipHalf.A:
             neighbor: Cell | None = pivot_cell.right
-            neighbor_half: PipHalf = PipHalf.RIGHT
+            neighbor_half: PipHalf = PipHalf.B
         else:
             neighbor = pivot_cell.left
-            neighbor_half = PipHalf.LEFT
+            neighbor_half = PipHalf.A
         if neighbor is not None:
             self.set_pip_on_cell(neighbor, neighbor_half)
 
     def place_vertically(self, pivot_cell: Cell, pivot_half: PipHalf):
         self.set_pip_on_cell(pivot_cell, pivot_half)
-        if pivot_half == PipHalf.LEFT:
+        if pivot_half == PipHalf.A:
             neighbor: Cell | None = pivot_cell.down
-            neighbor_half: PipHalf = PipHalf.RIGHT
+            neighbor_half: PipHalf = PipHalf.B
         else:
             neighbor = pivot_cell.up
-            neighbor_half = PipHalf.LEFT
+            neighbor_half = PipHalf.A
         if neighbor is not None:
             self.set_pip_on_cell(neighbor, neighbor_half)
 

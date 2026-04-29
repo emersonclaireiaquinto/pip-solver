@@ -23,11 +23,9 @@ class PipsApp:
         self.current_overlay_id = 0
         self.pips: List[Pip] = []
         self.selected_pip: Pip | None = None
-        self.mode = tk.StringVar(value="overlay")
-        self.pip_direction = tk.StringVar(value="horizontal")
+        self.mode = tk.StringVar(value="cell")
 
         self._build_ui()
-        self._create_default_pips()
 
     def run(self):
         self.root.mainloop()
@@ -42,14 +40,14 @@ class PipsApp:
         toolbar.pack(side=tk.TOP, fill=tk.X)
 
         ttk.Label(toolbar, text="Width").pack(side=tk.LEFT, padx=2)
-        self.width_var = tk.StringVar(value="5")
+        self.width_var = tk.StringVar(value="7")
         ttk.Entry(toolbar, textvariable=self.width_var, width=3).pack(side=tk.LEFT, padx=2)
 
         ttk.Label(toolbar, text="Height").pack(side=tk.LEFT, padx=2)
-        self.height_var = tk.StringVar(value="5")
+        self.height_var = tk.StringVar(value="7")
         ttk.Entry(toolbar, textvariable=self.height_var, width=3).pack(side=tk.LEFT, padx=2)
 
-        ttk.Button(toolbar, text="Create Board", command=self._create_board).pack(
+        ttk.Button(toolbar, text="Create Grid", command=self._create_grid).pack(
             side=tk.LEFT, padx=5
         )
 
@@ -58,25 +56,16 @@ class PipsApp:
         )
 
         modes = [
+            ("Add Cell", "cell"),
+            ("Remove Cell", "remove_cell"),
             ("Overlay", "overlay"),
             ("Pip", "pip"),
             ("Clear Pip", "clear_pip"),
-            ("Clear Overlay", "clear_overlay"),
         ]
         for label, val in modes:
             ttk.Radiobutton(toolbar, text=label, variable=self.mode, value=val).pack(
                 side=tk.LEFT, padx=5
             )
-
-        ttk.Separator(toolbar, orient=tk.VERTICAL).pack(
-            side=tk.LEFT, fill=tk.Y, padx=10
-        )
-
-        ttk.Label(toolbar, text="Pip direction").pack(side=tk.LEFT, padx=2)
-        for label, val in [("Horizontal", "horizontal"), ("Vertical", "vertical")]:
-            ttk.Radiobutton(
-                toolbar, text=label, variable=self.pip_direction, value=val
-            ).pack(side=tk.LEFT, padx=5)
 
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(
             side=tk.LEFT, fill=tk.Y, padx=10
@@ -100,11 +89,11 @@ class PipsApp:
         canvas_frame = ttk.Frame(main)
         canvas_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self.canvas = tk.Canvas(canvas_frame, bg="#fff", width=400, height=400)
+        self.canvas = tk.Canvas(canvas_frame, bg="#eee", width=500, height=500)
         self.canvas.pack()
         self.canvas.bind("<Button-1>", self._on_canvas_click)
 
-        self.sidebar = ttk.Frame(main, width=200)
+        self.sidebar = ttk.Frame(main, width=220)
         self.sidebar.pack(side=tk.RIGHT, fill=tk.Y, padx=(10, 0))
 
         self._build_overlay_panel()
@@ -115,32 +104,37 @@ class PipsApp:
         frame = ttk.LabelFrame(self.sidebar, text="Overlays", padding=5)
         frame.pack(fill=tk.X, pady=5)
 
-        self.overlay_listbox = tk.Listbox(frame, height=6)
+        self.overlay_listbox = tk.Listbox(frame, height=5)
         self.overlay_listbox.pack(fill=tk.X, pady=2)
         self.overlay_listbox.bind("<<ListboxSelect>>", self._on_overlay_select)
 
-        btn_frame = ttk.Frame(frame)
-        btn_frame.pack(fill=tk.X, pady=2)
-        ttk.Button(btn_frame, text="Rename", command=self._new_overlay_group).pack(
-            side=tk.LEFT, padx=2
-        )
-
     # ── Pip palette ──────────────────────────────────────────
     def _build_pip_palette(self):
-        frame = ttk.LabelFrame(self.sidebar, text="Pip Palette", padding=5)
+        frame = ttk.LabelFrame(self.sidebar, text="Pips", padding=5)
         frame.pack(fill=tk.BOTH, expand=True, pady=5)
 
-        self.pip_canvas = tk.Canvas(frame, bg="#f5f5f5", height=300)
+        add_frame = ttk.Frame(frame)
+        add_frame.pack(fill=tk.X, pady=2)
+
+        ttk.Label(add_frame, text="A").pack(side=tk.LEFT, padx=2)
+        self.pip_a_var = tk.StringVar(value="0")
+        ttk.Entry(add_frame, textvariable=self.pip_a_var, width=2).pack(side=tk.LEFT, padx=2)
+
+        ttk.Label(add_frame, text="B").pack(side=tk.LEFT, padx=2)
+        self.pip_b_var = tk.StringVar(value="0")
+        ttk.Entry(add_frame, textvariable=self.pip_b_var, width=2).pack(side=tk.LEFT, padx=2)
+
+        ttk.Button(add_frame, text="Add", command=self._add_pip).pack(
+            side=tk.LEFT, padx=5
+        )
+
+        self.pip_canvas = tk.Canvas(frame, bg="#f5f5f5", height=350)
         self.pip_canvas.pack(fill=tk.BOTH, expand=True)
         self.pip_canvas.bind("<Button-1>", self._on_pip_click)
         self._draw_pip_palette()
 
-    def _create_default_pips(self):
-        for i in range(1, 10):
-            self.pips.append(Pip(i, i))
-
-    # ── Board creation ───────────────────────────────────────
-    def _create_board(self):
+    # ── Grid creation ────────────────────────────────────────
+    def _create_grid(self):
         try:
             w = int(self.width_var.get())
             h = int(self.height_var.get())
@@ -149,9 +143,6 @@ class PipsApp:
             return
 
         self.board = Board(w, h)
-        for x in range(w):
-            for y in range(h):
-                self.board.add_cell(x, y)
         self.overlays = []
         self.overlay_cells = {}
         self.current_overlay_id = 0
@@ -165,19 +156,35 @@ class PipsApp:
             return
 
         cs = self.cell_size
+        margin_x = 20
+        margin_y = 20
+
+        # Draw grid background
         for x in range(self.board.width):
             for y in range(self.board.height):
+                px = margin_x + x * cs
+                py = margin_y + y * cs
                 cell = self.board.cell_at(x, y)
-                if not cell:
+
+                if cell is None:
+                    # Empty grid slot — draw faint outline
+                    self.canvas.create_rectangle(
+                        px, py, px + cs, py + cs,
+                        fill="#f0f0f0", outline="#ddd", width=1,
+                    )
                     continue
-                px, py = x * cs, y * cs
+
                 fill = "#fff"
                 outline = "#333"
-                width = 1
+                line_width = 1
 
+                # Overlay coloring
                 if cell.overlay:
                     oid = id(cell.overlay)
-                    color_idx = list(self.overlay_cells.keys()).index(oid)
+                    try:
+                        color_idx = sorted(self.overlay_cells.keys()).index(oid)
+                    except ValueError:
+                        color_idx = 0
                     fill = OVERLAY_COLORS[color_idx % len(OVERLAY_COLORS)]
                     sat = cell.overlay.is_satisfied()
                     if sat is True:
@@ -186,27 +193,63 @@ class PipsApp:
                         fill = "#EF9A9A"
 
                 self.canvas.create_rectangle(
-                    px, py, px + cs, py + cs, fill=fill, outline=outline, width=width
+                    px, py, px + cs, py + cs,
+                    fill=fill, outline=outline, width=line_width,
                 )
 
+                # Draw pip number
                 if cell.pip_num is not None:
                     self.canvas.create_text(
-                        px + cs // 2, py + cs // 2, text=str(cell.pip_num), font=("Arial", 14, "bold")
+                        px + cs // 2, py + cs // 2,
+                        text=str(cell.pip_num),
+                        font=("Arial", 14, "bold"),
                     )
-                    if cell.pip_half == PipHalf.LEFT:
+
+        # Draw pip domino lines between adjacent cells
+        drawn = set()
+        for cell in self.board.cells():
+            if cell.pip is None:
+                continue
+            pip = cell.pip
+            # Find the other half of this pip
+            for other in self.board.cells():
+                if other is cell:
+                    continue
+                if other.pip is pip and (id(cell), id(other)) not in drawn and (id(other), id(cell)) not in drawn:
+                    # Find positions
+                    cx, cy = None, None
+                    ox, oy = None, None
+                    for gx in range(self.board.width):
+                        for gy in range(self.board.height):
+                            if self.board.cell_at(gx, gy) is cell:
+                                cx, cy = gx, gy
+                            if self.board.cell_at(gx, gy) is other:
+                                ox, oy = gx, gy
+                    if cx is not None and ox is not None:
+                        px1 = margin_x + cx * cs + cs // 2
+                        py1 = margin_y + cy * cs + cs // 2
+                        px2 = margin_x + ox * cs + cs // 2
+                        py2 = margin_y + oy * cs + cs // 2
+                        # Draw domino body
                         self.canvas.create_line(
-                            px + cs, py, px + cs, py + cs, fill="#333", width=1
+                            px1, py1, px2, py2, fill="#333", width=cs // 2 - 4
                         )
-                    else:
-                        self.canvas.create_line(
-                            px, py + cs // 2, px + cs, py + cs // 2, fill="#333", width=1
-                        )
+                        # Redraw numbers on top
+                        for gx, gy, gcell in [(cx, cy, cell), (ox, oy, other)]:
+                            if gcell.pip_num is not None:
+                                self.canvas.create_text(
+                                    margin_x + gx * cs + cs // 2,
+                                    margin_y + gy * cs + cs // 2,
+                                    text=str(gcell.pip_num),
+                                    font=("Arial", 14, "bold"),
+                                )
+                        drawn.add((id(cell), id(other)))
 
     def _draw_pip_palette(self):
         self.pip_canvas.delete("all")
         size = 40
         gap = 5
-        cols = 3
+        cols = 4
         for idx, pip in enumerate(self.pips):
             col = idx % cols
             row = idx // cols
@@ -219,12 +262,22 @@ class PipsApp:
                 x, y, x + size, y + size, fill=color, outline=outline, width=2
             )
             mid = x + size // 2
+            self.pip_canvas.create_oval(
+                x + 2, y + 2, x + size - 2, y + size - 2,
+                outline="#ccc", width=1,
+            )
             self.pip_canvas.create_line(mid, y, mid, y + size, fill="#333", width=1)
             self.pip_canvas.create_text(
-                mid - size // 4, y + size // 2, text=str(pip.left), font=("Arial", 10)
+                mid - size // 4, y + size // 2,
+                text=str(pip.left), font=("Arial", 10)
             )
             self.pip_canvas.create_text(
-                mid + size // 4, y + size // 2, text=str(pip.right), font=("Arial", 10)
+                mid + size // 4, y + size // 2,
+                text=str(pip.right), font=("Arial", 10)
+            )
+            # Small X button to remove
+            self.pip_canvas.create_text(
+                x + size - 5, y + 4, text="x", font=("Arial", 7), fill="#c00", anchor="ne"
             )
 
     # ── Canvas click ─────────────────────────────────────────
@@ -233,21 +286,31 @@ class PipsApp:
             return
 
         cs = self.cell_size
-        x = event.x // cs
-        y = event.y // cs
+        margin_x = 20
+        margin_y = 20
+        x = (event.x - margin_x) // cs
+        y = (event.y - margin_y) // cs
         cell = self.board.cell_at(x, y)
-        if not cell:
-            return
 
-        if self.mode.get() == "overlay":
-            self._toggle_overlay_cell(cell)
+        if self.mode.get() == "cell":
+            if cell is None:
+                self.board.add_cell(x, y)
+                self._draw_board()
+        elif self.mode.get() == "remove_cell":
+            if cell is not None:
+                self.board.remove_cell(x, y)
+                self._update_overlay_listbox()
+                self._draw_board()
+        elif self.mode.get() == "overlay":
+            if cell is not None:
+                self._toggle_overlay_cell(cell)
         elif self.mode.get() == "pip":
-            self._place_pip(cell)
+            if cell is not None:
+                self._place_pip(cell)
         elif self.mode.get() == "clear_pip":
-            cell.clear_pip()
-            self._draw_board()
-        elif self.mode.get() == "clear_overlay":
-            self._clear_cell_overlay(cell)
+            if cell is not None:
+                cell.clear_pip()
+                self._draw_board()
 
     # ── Overlay cell toggle ──────────────────────────────────
     def _toggle_overlay_cell(self, cell: Cell):
@@ -264,13 +327,16 @@ class PipsApp:
     def _draw_overlay_selection(self):
         self._draw_board()
         cs = self.cell_size
+        margin_x = 20
+        margin_y = 20
         oid = self.current_overlay_id
         if oid in self.overlay_cells:
             for cell in self.overlay_cells[oid]:
                 for x in range(self.board.width):
                     for y in range(self.board.height):
                         if self.board.cell_at(x, y) is cell:
-                            px, py = x * cs, y * cs
+                            px = margin_x + x * cs
+                            py = margin_y + y * cs
                             self.canvas.create_rectangle(
                                 px + 2, py + 2, px + cs - 2, py + cs - 2,
                                 outline="#1565C0", width=2, dash=(4, 2),
@@ -341,29 +407,34 @@ class PipsApp:
 
         ttk.Button(dialog, text="Apply", command=apply_req).pack(pady=10)
 
-    def _clear_cell_overlay(self, cell: Cell):
-        for oid, cells in list(self.overlay_cells.items()):
-            if cell in cells:
-                cells.remove(cell)
-                if not cells:
-                    del self.overlay_cells[oid]
-                break
-        if cell.overlay:
-            cell.overlay = None
-        self.overlays = [o for o in self.overlays if cell not in o.cells]
-        self._update_overlay_listbox()
-        self._draw_board()
+    # ── Pip palette management ───────────────────────────────
+    def _add_pip(self):
+        try:
+            a = int(self.pip_a_var.get())
+            b = int(self.pip_b_var.get())
+        except ValueError:
+            messagebox.showerror("Error", "Enter integers for both halves.")
+            return
+        self.pips.append(Pip(a, b))
+        self._draw_pip_palette()
 
     # ── Pip placement ────────────────────────────────────────
     def _on_pip_click(self, event):
         size = 40
         gap = 5
-        cols = 3
+        cols = 4
         for idx, pip in enumerate(self.pips):
             col = idx % cols
             row = idx // cols
             x = col * (size + gap) + 5
             y = row * (size + gap) + 5
+            # Check delete button
+            if x + size - 10 <= event.x <= x + size and y <= event.y <= y + 8:
+                self.pips.pop(idx)
+                if self.selected_pip is pip:
+                    self.selected_pip = None
+                self._draw_pip_palette()
+                return
             if x <= event.x <= x + size and y <= event.y <= y + size:
                 self.selected_pip = pip
                 self._draw_pip_palette()
@@ -374,11 +445,36 @@ class PipsApp:
             messagebox.showinfo("Info", "Select a pip from the palette first.")
             return
 
-        if self.pip_direction.get() == "horizontal":
-            self.selected_pip.place_horizontally(cell, PipHalf.LEFT)
+        # Determine placement direction from cell neighbors
+        has_right = cell.right is not None
+        has_down = cell.down is not None
+
+        if has_right and has_down:
+            # Ask user
+            dialog = tk.Toplevel(self.root)
+            dialog.title("Direction")
+            dialog.geometry("200x100")
+            ttk.Label(dialog, text="Place horizontally or vertically?").pack(pady=10)
+            btn_frame = ttk.Frame(dialog)
+            btn_frame.pack(pady=5)
+            def place_h():
+                self.selected_pip.place_horizontally(cell, PipHalf.A)
+                self._draw_board()
+                dialog.destroy()
+            def place_v():
+                self.selected_pip.place_vertically(cell, PipHalf.A)
+                self._draw_board()
+                dialog.destroy()
+            ttk.Button(btn_frame, text="Horizontal", command=place_h).pack(side=tk.LEFT, padx=5)
+            ttk.Button(btn_frame, text="Vertical", command=place_v).pack(side=tk.LEFT, padx=5)
+        elif has_right:
+            self.selected_pip.place_horizontally(cell, PipHalf.A)
+            self._draw_board()
+        elif has_down:
+            self.selected_pip.place_vertically(cell, PipHalf.A)
+            self._draw_board()
         else:
-            self.selected_pip.place_vertically(cell, PipHalf.LEFT)
-        self._draw_board()
+            messagebox.showinfo("Info", "Cell has no adjacent cell to place this pip.")
 
     # ── Check ────────────────────────────────────────────────
     def _check_overlays(self):
